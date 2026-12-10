@@ -43,6 +43,7 @@ MMT = timezone(timedelta(hours=6, minutes=30))
 REPOST_DB = os.getenv("REPOST_DB", "wzn_repost").strip() or "wzn_repost"
 PROMO = os.getenv("REPOST_PROMO", "https://t.me/wznmusiclibary").strip()
 QUIET = float(os.getenv("REPOST_QUIET", "8") or "8")
+STALE_SENDING = float(os.getenv("REPOST_STALE_SENDING", "600") or "600")
 
 URL_RE = re.compile(r"(?:https?://|www\.|t\.me/|telegram\.me/)\S+", re.I)
 LINK_RE = re.compile(
@@ -606,8 +607,25 @@ async def poster_loop():
                 await asyncio.sleep(1.0)
                 continue
 
-            if stage in ("requested", "sending"):
-                # userbot is still forwarding; just accumulate
+            if stage == "sending":
+                claimed = float(job.get("claimed") or 0)
+                if claimed and time.time() - claimed > STALE_SENDING:
+                    # The userbot died mid-forward (e.g. Render restart). Drop
+                    # whatever partial forwards arrived and let it retry.
+                    _buffer.clear()
+                    await _mongo()["job"].update_one(
+                        {"_id": "current", "id": job.get("id")},
+                        {"$set": {"stage": "requested", "bridge": None,
+                                  "count": 0, "ids": "", "sent_ts": 0,
+                                  "error": "", "stop": False}})
+                    log.warning("reset stale sending job %s", job.get("id"))
+                    await asyncio.sleep(2.0)
+                    continue
+                await asyncio.sleep(1.0)
+                continue
+
+            if stage == "requested":
+                # userbot has not claimed it yet; just wait
                 await asyncio.sleep(1.0)
                 continue
 
