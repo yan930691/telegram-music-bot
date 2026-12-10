@@ -106,9 +106,9 @@ def caption_with_duplicates(captions):
     for cap in captions:
         if cap and counts[cap] > 1:
             seen[cap] += 1
-            out.append("%s #%d" % (cap, seen[cap]))
+            out.append(("%s #%d" % (cap, seen[cap]))[:1024])
         else:
-            out.append(cap)
+            out.append(cap[:1024] if cap else cap)
     return out
 
 
@@ -497,6 +497,14 @@ def _media_input(msg, caption):
 
 async def _post_group(bot, group, caption):
     first = group[0]
+    text_only = bool(first.text) and not any((
+        first.photo, first.video, first.audio, first.document,
+        first.animation, first.voice,
+    ))
+    if text_only:
+        await bot.send_message(CHANNEL_ID, caption or first.text,
+                               parse_mode=None, disable_web_page_preview=True)
+        return True
     # album (2+ grouped items) -> keep it grouped as one media group
     if len(group) > 1:
         media = []
@@ -512,11 +520,13 @@ async def _post_group(bot, group, caption):
         # unsupported album: copy each individually
         for msg in group:
             await bot.copy_message(chat_id=CHANNEL_ID, from_chat_id=msg.chat.id,
-                                   message_id=msg.message_id, caption=caption)
+                                   message_id=msg.message_id,
+                                   caption=caption or None, parse_mode=None)
             caption = None
         return True
     await bot.copy_message(chat_id=CHANNEL_ID, from_chat_id=first.chat.id,
-                           message_id=first.message_id, caption=caption)
+                           message_id=first.message_id,
+                           caption=caption or None, parse_mode=None)
     return True
 
 
