@@ -46,20 +46,56 @@ def pick_song_title(file_name: str, id3_title: str = "") -> str:
     return (id3_title or "").strip()
 
 
+_PLACEHOLDER_NAMES = {
+    "-",
+    "—",
+    "?",
+    "none",
+    "null",
+    "n/a",
+    "na",
+    "va",
+    "various",
+    "various artists",
+    "unknown",
+    "unknow",
+    "unknown album",
+    "unknown artist",
+    "unknown track",
+    "unknown title",
+    "untitled",
+    "track",
+    "va-unknown track",
+    "အမည်မသိ",
+    "အမည်မသိ အယ်လ်ဘမ်",
+    "မသိ",
+}
+
+
+def is_placeholder_name(name: str) -> bool:
+    """True for junk artist/album/title names such as "Unknown" / "အမည်မသိ".
+
+    Used to keep placeholder names out of song captions and file tags.  A real
+    name that merely starts with the word (e.g. "Unknown Pleasures") is kept.
+    """
+    raw = (name or "").strip()
+    if not raw:
+        return True
+    low = re.sub(r"\s+", " ", raw.lower())
+    cleaned = re.sub(r"[\['\"()\]]", " ", low)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    candidates = {low, cleaned}
+    for value in list(candidates):
+        candidates.add(re.sub(r" (album|အယ်လ်ဘမ်)$", "", value).strip())
+    if any(value in _PLACEHOLDER_NAMES for value in candidates):
+        return True
+    if low.startswith(("အမည်မသိ ", "အမည္မသိ ")):
+        return True
+    return False
+
+
 def _looks_generic(low: str) -> bool:
-    generic = {
-        "unknown",
-        "unknown track",
-        "unknown title",
-        "unknown artist",
-        "untitled",
-        "track",
-        "va",
-        "va-unknown track",
-        "various artists",
-        "",
-    }
-    if low in generic:
+    if is_placeholder_name(low):
         return True
     if low.startswith(("audio_", "voice ")):
         return True

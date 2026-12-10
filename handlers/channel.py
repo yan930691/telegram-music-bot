@@ -8,7 +8,12 @@ from database import db, AUTO_CATEGORY
 from config import CHANNEL_ID
 from utils.formatters import split_caption
 from utils.converter import normalize_myanmar
-from utils.metadata import read_audio_metadata, pick_song_title, extract_track_no
+from utils.metadata import (
+    read_audio_metadata,
+    pick_song_title,
+    extract_track_no,
+    is_placeholder_name,
+)
 from utils.i18n import t, DEFAULT_LANG
 from utils.translate import build_search_terms
 
@@ -87,19 +92,23 @@ async def process_channel_audio(bot, message, notify=False, fast=False):
         # Telegram, so MP3 ID3 tags are the only reliable source for it).
         if not fast and (not title or not performer or not album_name):
             meta = await read_audio_metadata(bot, file_id, file_size)
-            if not title and meta.get("title"):
+            if not title and meta.get("title") and not is_placeholder_name(meta["title"]):
                 title = meta["title"]
-            if not performer and meta.get("artist"):
+            if not performer and meta.get("artist") and not is_placeholder_name(meta["artist"]):
                 performer = meta["artist"]
-            if not album_name and meta.get("album"):
+            if not album_name and meta.get("album") and not is_placeholder_name(meta["album"]):
                 album_name = meta["album"]
             if artist_name in (None, "") and performer:
                 artist_name = performer
 
-        if not title:
+        # Junk tags like "Unknown" / "အမည်မသိ" must not become the album or
+        # artist shown in the song caption; fall back to neutral defaults.
+        if not title or is_placeholder_name(title):
             title = "အမည်မသိ"
-        if not album_name:
+        if not album_name or is_placeholder_name(album_name):
             album_name = DEFAULT_ALBUM
+        if is_placeholder_name(artist_name):
+            artist_name = ""
         title = normalize_myanmar(title)
         artist_name = normalize_myanmar(artist_name)
         album_name = normalize_myanmar(album_name)

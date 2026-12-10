@@ -7,6 +7,7 @@ from database import db
 from bson import ObjectId
 from keyboards.inline import album_songs_to_send
 from utils.i18n import t, get_lang
+from utils.metadata import is_placeholder_name
 
 router = Router()
 
@@ -18,14 +19,25 @@ async def _safe_answer(callback: CallbackQuery, text: str):
         pass
 
 
+async def _artist_name(song):
+    """Real artist name, or None when the record only has a placeholder."""
+    if not song.get("artist_id"):
+        return None
+    artist = await db.get_artist(song["artist_id"])
+    if artist and not is_placeholder_name(artist.get("name")):
+        return artist["name"]
+    return None
+
+
 async def _build_caption(song) -> str:
     lines = [f"🎵 <b>{html.escape(song['title'])}</b>"]
-    if song.get("artist_id"):
-        artist = await db.get_artist(song["artist_id"])
-        if artist:
-            lines.append(f"🎤 {html.escape(artist['name'])}")
+    artist_name = await _artist_name(song)
+    # Hide placeholder artists such as "အမည်မသိ" / "Unknown".
+    if artist_name:
+        lines.append(f"🎤 {html.escape(artist_name)}")
     album = await db.get_album(song["album_id"])
-    if album:
+    # Hide placeholder albums such as "Unknown" instead of printing them.
+    if album and not is_placeholder_name(album.get("name")):
         lines.append(f"📀 {html.escape(album['name'])}")
     return "\n".join(lines)
 
@@ -51,6 +63,7 @@ async def send_song(callback: CallbackQuery):
         await callback.message.answer_audio(
             audio=song["file_id"],
             title=song["title"],
+            performer=await _artist_name(song),
             caption=caption,
             parse_mode="HTML",
         )
@@ -82,6 +95,7 @@ async def send_chosen_song(callback: CallbackQuery):
         await callback.message.answer_audio(
             audio=song["file_id"],
             title=song["title"],
+            performer=await _artist_name(song),
             caption=caption,
             parse_mode="HTML",
         )

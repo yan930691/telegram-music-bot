@@ -19,6 +19,7 @@ from keyboards.inline import (
 from utils.converter import normalize_myanmar
 from utils.formatters import get_admin_panel_text
 from utils.i18n import t, get_lang
+from utils.metadata import is_placeholder_name
 
 router = Router()
 
@@ -182,6 +183,11 @@ async def inline_search(query: InlineQuery):
         title = song.get("title") or "—"
         artist_name = song.get("artist_name") or ""
         album_name = song.get("album_name") or ""
+        # Never show placeholder names such as "Unknown" / "အမည်မသိ".
+        if is_placeholder_name(artist_name):
+            artist_name = ""
+        if is_placeholder_name(album_name):
+            album_name = ""
         desc = " • ".join(x for x in [artist_name, album_name] if x)
         caption = f"🎵 <b>{title}</b>"
         if artist_name:
