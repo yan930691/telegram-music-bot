@@ -13,7 +13,7 @@ from config import BOT_TOKEN, ADMIN_IDS, MONGODB_URI, BUILD_VERSION
 from database import db, AUTO_CATEGORY
 
 # Import routers
-from handlers import start, music, search, admin, channel
+from handlers import start, music, search, admin, channel, repost
 from handlers.extras import shazam, downloader
 
 # Import message/song state handlers
@@ -151,6 +151,13 @@ async def main():
     dp.include_router(music.router)
     dp.include_router(admin.router)
     dp.include_router(channel.router)
+
+    # Song repost bridge: the always-awake userbot forwards source posts here,
+    # this bot reposts them into CHANNEL_ID with cleaned captions.
+    try:
+        repost.install(dp, bot)
+    except Exception:
+        logging.exception("Repost module failed to install (continuing)")
 
     # Connect MongoDB
     try:
