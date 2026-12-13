@@ -486,33 +486,75 @@ async def cmd_qr(message: Message):
             await old["client"].disconnect()
         except Exception:
             pass
+    sent = await message.answer_photo(
+        BufferedInputFile(data, filename="qr.png"),
+        caption=_qr_caption(),
+    )
     fwd_job._pending_logins[uid] = {
-        "client": client, "qr": qr,
+        "client": client, "qr": qr, "msg": sent, "tries": 0,
         "task": asyncio.create_task(_qr_wait(uid, message.chat.id)),
     }
-    await message.answer_photo(
-        BufferedInputFile(data, filename="qr.png"),
-        caption="📱 Telegram → Settings → Devices → Scan QR နဲ့ ဒီ QR ကို scan ပါ။\n"
-                "Scan ပြီးရင် session အလိုအလျောက် သိမ်းပေးမယ်။",
-    )
+
+
+def _qr_caption() -> str:
+    return ("📱 Telegram → Settings → Devices → Link Desktop Device / Scan QR\n"
+            "QR က ၂၀ စက္ကန့်တစ်ခါ အလိုလို အသစ်ဖြစ်နေပါမယ်၊ ဒီစာသားအောက်က "
+            "ပုံကို scan ပါ။\nScan ပြီးရင် session အလိုလျောက် သိမ်းပေးမယ်။")
+
+
+async def _push_qr(state, chat_id):
+    import qrcode
+
+    buf = io.BytesIO()
+    qrcode.make(state["qr"].url).save(buf, format="PNG")
+    data = BufferedInputFile(buf.getvalue(), filename="qr.png")
+    if state.get("msg"):
+        try:
+            from aiogram.types import InputMediaPhoto
+
+            await state["msg"].edit_media(
+                InputMediaPhoto(media=data, caption=_qr_caption()))
+            return
+        except Exception:
+            log.info("qr edit failed", exc_info=True)
+    state["msg"] = await _bot.send_photo(chat_id, data, caption=_qr_caption())
 
 
 async def _qr_wait(uid, chat_id):
     state = fwd_job._pending_logins.get(uid)
     if not state:
         return
-    try:
-        await state["qr"].wait()
-    except Exception as exc:
-        name = type(exc).__name__
-        if name == "SessionPasswordNeededError":
-            await _bot.send_message(
-                chat_id, "🔐 2FA password လိုပါတယ် — `/fwdpass <password>` ပို့ပါ")
-            return
-        await _bot.send_message(
-            chat_id, f"⚠️ QR login မပြီးပါ: {name} — `/fwdqr` ပြန်စမ်းပါ")
-        await _cleanup(uid)
-        return
+    qr = state["qr"]
+    while True:
+        try:
+            await qr.wait(timeout=20)
+            break
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            name = type(exc).__name__
+            if name == "SessionPasswordNeededError":
+                await _bot.send_message(
+                    chat_id, "🔐 2FA password လိုပါတယ် — `/fwdpass <password>` ပို့ပါ")
+                return
+            if name not in ("TimeoutError", "Timeout", "asyncio.TimeoutError"):
+                await _bot.send_message(
+                    chat_id, f"⚠️ QR login မပြီးပါ: {name} — `/fwdqr` ပြန်စမ်းပါ")
+                await _cleanup(uid)
+                return
+            state["tries"] = int(state.get("tries") or 0) + 1
+            if state["tries"] > 25:
+                await _bot.send_message(
+                    chat_id, "⌛ QR login အချိန်ကုန်ပါပြီ — `/fwdqr` ပြန်စမ်းပါ")
+                await _cleanup(uid)
+                return
+            try:
+                await qr.recreate()
+                await _push_qr(state, chat_id)
+            except Exception:
+                log.info("qr refresh failed", exc_info=True)
+                await asyncio.sleep(3)
+            continue
     await _save_session(uid, chat_id)
 
 

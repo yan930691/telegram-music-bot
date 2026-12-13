@@ -619,7 +619,11 @@ async def run(per_day=None, dry_run=False, note=""):
         finally:
             await client.disconnect()
 
-        summary["ok"] = summary["sent"] > 0 or summary["skipped"] > 0
+        errored = [r for r in summary["sources"] if r.get("error")]
+        quiet = bool(summary["sources"]) and all(
+            r.get("no_new") for r in summary["sources"])
+        summary["ok"] = bool(
+            summary["sent"] or summary["skipped"] or (quiet and not errored))
         if not dry_run:
             await store().patch({"last_run": time.time(),
                                  "last_result": summary["sent"]})
