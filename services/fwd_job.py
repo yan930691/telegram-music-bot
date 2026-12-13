@@ -368,6 +368,66 @@ async def init_from_dm(scan=DM_SCAN):
         await client.disconnect()
 
 
+def post_link(username, key, mid):
+    """Public t.me link when the channel has a username, else a /c/ link."""
+    mid = int(mid or 0)
+    if mid <= 0:
+        return ""
+    if username:
+        return f"https://t.me/{username}/{mid}"
+    cid = str(key or "")
+    if cid.startswith("-100"):
+        cid = cid[4:]
+    else:
+        cid = cid.lstrip("-")
+    if not cid:
+        return ""
+    return f"https://t.me/c/{cid}/{mid}"
+
+
+async def last_links(scan=DM_SCAN):
+    """Newest forwarded post per source channel inside the target bot DM."""
+    state = await store().get_state()
+    target = state.get("target") or TARGET_DEFAULT
+    stored = {s.get("key") or "": s for s in state.get("sources") or []}
+    client = await open_user_client()
+    found = {}
+    scanned = 0
+    try:
+        bot = await client.get_entity(target)
+        bot_key = _marked_id(bot)
+        async for msg in client.iter_messages(bot, limit=int(scan or DM_SCAN)):
+            scanned += 1
+            hit = _forward_origin(msg)
+            if not hit:
+                continue
+            peer, mid = hit
+            try:
+                key = _marked_id(peer)
+            except Exception:
+                continue
+            if key == bot_key or key in found:
+                continue
+            found[key] = {
+                "key": key, "mid": int(mid),
+                "date": msg.date.timestamp() if msg.date else 0,
+                "text": " ".join((msg.message or "").split())[:80],
+            }
+        if not found:
+            return {"ok": True, "scanned": scanned, "rows": [], "target": target}
+        for key, item in found.items():
+            title, username = await _title_for(client, int(key))
+            old = stored.get(key) or {}
+            item["title"] = title or old.get("title") or key
+            item["username"] = username or old.get("username") or ""
+            item["link"] = post_link(item["username"], key, item["mid"])
+    finally:
+        await client.disconnect()
+    rows = sorted(found.values(), key=lambda r: r.get("date") or 0,
+                  reverse=True)
+    return {"ok": True, "scanned": scanned, "rows": rows, "target": target}
+
+
 async def add_source(ref, include_backlog=False):
     ref = str(ref or "").strip()
     if re.fullmatch(r"-?\d+", ref):

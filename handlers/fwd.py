@@ -7,6 +7,7 @@ import asyncio
 import html
 import io
 import logging
+from datetime import datetime
 
 from aiogram import F, Router
 from aiogram.filters import Command
@@ -194,7 +195,8 @@ HELP = (
     "• /fwdadd &lt;link|@username&gt; [all] — ချန်နယ် အသစ်ထည့်\n"
     "• /fwddel &lt;နံပါတ်&gt; — ဖျက်\n"
     "• /fwdon &lt;နံပါတ်&gt; • /fwdoff &lt;နံပါတ်&gt; — ဖွင့်/ပိတ်\n"
-    "• /fwdaudit — AI movie ချန်နယ် ဟုတ်မဟုတ် ပြန်စစ် (တွေ့ရင် အလိုလို ပိတ်)\n\n"
+    "• /fwdaudit — AI movie ချန်နယ် ဟုတ်မဟုတ် ပြန်စစ် (တွေ့ရင် အလိုလို ပိတ်)\n"
+    "• /fwdlast [n] — Gusses bot ဆီ နောက်ဆုံးပို့ခဲ့တဲ့ post link တွေ ပြန်ရှာ\n\n"
     "<b>ပို့ခြင်း</b>\n"
     "• /fwdnow [dry] [n] — ယခု ချက်ချင်း ပို့ (dry = မပို့ဘဲ စမ်း)\n"
     "• /fwdauto on|off — နေ့စဉ် auto ဖွင့်/ပိတ်\n"
@@ -215,6 +217,68 @@ async def cmd_fwd(message: Message):
         return
     await message.answer(HELP)
     await message.answer(await _status_text())
+
+
+@router.message(Command("fwdlast", "fwdsent"))
+async def cmd_last(message: Message):
+    if not _is_admin(message.from_user):
+        return
+    arg = (message.text or "").split(maxsplit=1)
+    scan = 2000
+    if len(arg) > 1 and arg[1].strip().isdigit():
+        scan = max(200, min(int(arg[1].strip()), 20000))
+    await message.answer("🔎 နောက်ဆုံး ပို့ခဲ့တဲ့ post တွေ ရှာနေပါပြီ… (ခဏစောင့်ပါ)")
+    asyncio.create_task(_run_last(message, scan))
+
+
+async def _run_last(message, scan):
+    try:
+        res = await asyncio.wait_for(fwd_job.last_links(scan), timeout=900)
+    except Exception as exc:
+        await message.answer("❌ မရှာနိုင်ပါ: " + _err_text(exc))
+        return
+    rows = res.get("rows") or []
+    target = _esc(res.get("target"))
+    if not rows:
+        await message.answer(
+            f"📭 <code>{target}</code> ဆီမှာ forward လုပ်ထားတဲ့ post မတွေ့ပါ။\n"
+            "ပိုဟိုးအထိ စစ်ချင်ရင် <code>/fwdlast 10000</code> စမ်းပါ။")
+        return
+    header = (f"🔗 <b>{target}</b> ဆီ နောက်ဆုံးပို့ခဲ့တဲ့ post များ\n"
+              f"စစ်ခဲ့: {res.get('scanned')} post • ချန်နယ်: {len(rows)} ခု\n"
+              "(အသစ်ဆုံးကနေ အဟောင်းဆီ အစဉ်လိုက်)")
+    blocks = []
+    for i, row in enumerate(rows, 1):
+        title = _esc(fwd_job._short(row.get("title"), 45))
+        user = f" (@{_esc(row['username'])})" if row.get("username") else ""
+        lines = [f"<b>{i}. {title}</b>{user}"]
+        when = ""
+        if row.get("date"):
+            when = datetime.fromtimestamp(
+                row["date"], fwd_job.MMT).strftime("%Y-%m-%d %H:%M")
+        meta = " • ".join(x for x in [when, f"msg {row.get('mid')}"] if x)
+        if meta:
+            lines.append(f"   🕒 {meta}")
+        if row.get("link"):
+            lines.append(f"   🔗 {row['link']}")
+        if row.get("text"):
+            lines.append(f"   <i>{_esc(row['text'])}</i>")
+        blocks.append("\n".join(lines))
+
+    chunks = []
+    cur = header
+    for block in blocks:
+        if len(cur) + len(block) + 2 > 3400:
+            chunks.append(cur)
+            cur = block
+        else:
+            cur = cur + "\n\n" + block
+    chunks.append(cur)
+    for chunk in chunks:
+        try:
+            await message.answer(chunk, disable_web_page_preview=True)
+        except Exception:
+            log.warning("could not send link chunk", exc_info=True)
 
 
 @router.message(Command("fwdstatus"))
