@@ -24,6 +24,10 @@ from handlers import blog_poster
 from services.blog_auto_poster import BlogAutoPoster
 # ⬆️⬆️⬆️ NEW
 
+# ⬇️⬇️⬇️ NEW: Daily forwarder (source channels -> target bot DM)
+from handlers import fwd as fwd_admin
+# ⬆️⬆️⬆️ NEW
+
 logging.basicConfig(level=logging.INFO, stream=sys.stdout,
                     format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -158,6 +162,14 @@ async def main():
         repost.install(dp, bot)
     except Exception:
         logging.exception("Repost module failed to install (continuing)")
+
+    # Daily forwarder: forwards ~100 posts/day from the source channels into
+    # @GussesFootballprowzn_bot's DM with a per-channel cursor (/fwd commands).
+    try:
+        fwd_admin.install(dp, bot)
+        logging.info("Forwarder ready: /fwd /fwdsrc /fwdinit /fwdnow /fwdqr")
+    except Exception:
+        logging.exception("Forwarder module failed to install (continuing)")
 
     # Connect MongoDB
     try:
