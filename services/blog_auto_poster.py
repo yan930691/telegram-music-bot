@@ -215,14 +215,24 @@ class BlogAutoPoster:
                 "limit": DAILY_LIMIT,
             }
 
-        # ⬇️⬇️⬇️ NEW: Find a working proxy before starting batch
-        log.info("Searching for a working proxy...")
-        self._proxy_url = await find_working_proxy()
-        if not self._proxy_url:
-            log.warning("No proxy available — MediaFire may block requests")
+        # Direct connections to MediaFire work from Render.  Scanning free
+        # proxy lists used to cost minutes per track (dead proxies, 60s
+        # timeouts) and made a single album take hours.  Proxy is now opt-in
+        # (BLOG_USE_PROXY=1 or BLOG_PROXY_URL set).
+        use_proxy = os.getenv("BLOG_USE_PROXY", "0").strip().lower() not in (
+            "", "0", "false", "no", "off",
+        )
+        if use_proxy or CUSTOM_PROXY:
+            log.info("Searching for a working proxy...")
+            self._proxy_url = await find_working_proxy()
+            if not self._proxy_url:
+                log.warning("No proxy available — using direct connections")
+            else:
+                log.info("Batch will use proxy: %s",
+                         self._proxy_url.split("@")[-1])
         else:
-            log.info("Batch will use proxy: %s", self._proxy_url.split("@")[-1])
-        # ⬆️⬆️⬆️ NEW
+            self._proxy_url = None
+            log.info("Direct mode (no proxy scan)")
 
         remaining = DAILY_LIMIT - used
         batch_size = min(count, remaining)
@@ -470,9 +480,9 @@ class BlogAutoPoster:
                 f"&response_format=json&version=1.5"
             )
             data = {}
-            for use_proxy in (True, False):
+            for use_proxy in (False, True):
                 proxy = self._proxy_url if use_proxy else None
-                if not use_proxy and not self._proxy_url:
+                if use_proxy and not self._proxy_url:
                     continue
                 try:
                     async with session.get(
@@ -691,7 +701,8 @@ class BlogAutoPoster:
                     "User-Agent": USER_AGENT,
                     "Accept-Encoding": "identity",
                 },
-                proxy=self._proxy_url,
+                # Direct first: a dead proxy used to burn 60s per track.
+                proxy=None,
                 timeout=aiohttp.ClientTimeout(total=60),
             ) as r:
                 raw = await r.read()
@@ -723,9 +734,9 @@ class BlogAutoPoster:
             "Accept-Encoding": "identity",
             "Referer": "https://www.mediafire.com/",
         }
-        attempts = [(True, self._proxy_url)]
+        attempts = [(False, None)]
         if self._proxy_url:
-            attempts.append((False, None))
+            attempts.append((True, self._proxy_url))
         for use_proxy, proxy in attempts:
             try:
                 async with session.get(
@@ -807,9 +818,9 @@ class BlogAutoPoster:
             # MediaFire CDN links intermittently drop mid-download.  Retry a
             # few times, alternating proxy and direct, before giving up.
             for round_no in range(3):
-                for use_proxy in (True, False):
+                for use_proxy in (False, True):
                     proxy = self._proxy_url if use_proxy else None
-                    if not use_proxy and not self._proxy_url:
+                    if use_proxy and not self._proxy_url:
                         continue
                     try:
                         async with session.get(
