@@ -30,6 +30,34 @@ _bot = None
 def install(dp, bot):
     global _bot
     _bot = bot
+
+    # Every private message is logged so a silent command is easy to trace.
+    @dp.message.outer_middleware()
+    async def _log_private(handler, event, data):
+        try:
+            if getattr(event, "chat", None) and event.chat.type == "private":
+                log.info("private msg chat=%s user=%s text=%r",
+                         event.chat.id,
+                         getattr(event.from_user, "id", None),
+                         (event.text or "")[:60])
+        except Exception:
+            pass
+        return await handler(event, data)
+
+    # Non-admins get an answer instead of silence, and it is logged.
+    @router.message.middleware()
+    async def _guard(handler, event, data):
+        user = getattr(event, "from_user", None)
+        if not _is_admin(user):
+            try:
+                await event.answer(
+                    "❌ ဒီ command ကို admin ပဲ ရပါတယ်။\n"
+                    f"သင့် Telegram id: <code>{getattr(user, 'id', 0)}</code>")
+            except Exception:
+                pass
+            return
+        return await handler(event, data)
+
     dp.include_router(router)
     asyncio.create_task(fwd_job.scheduler(bot))
 
