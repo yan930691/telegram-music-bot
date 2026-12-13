@@ -28,6 +28,10 @@ MAX_TG_SIZE = int(os.getenv("MAX_TG_SIZE_MB", "50")) * 1024 * 1024
 BLOGGER_PAGE = 500
 AUDIO_EXTS = (".mp3", ".m4a", ".flac", ".ogg", ".wav")
 DAILY_LIMIT = int(os.getenv("BLOG_DAILY_LIMIT", "10"))
+# A post that keeps failing (dead link, blocked host, oversized file, ...)
+# must not block the newest posts forever.  After this many consecutive
+# failures the post is marked as seen and skipped.
+MAX_ATTEMPTS = int(os.getenv("BLOG_MAX_ATTEMPTS", "5"))
 
 
 def _norm_text(value) -> str:
@@ -143,6 +147,9 @@ class BlogAutoPoster:
         self._lock = asyncio.Lock()
         self._running = False
         self._proxy_url: str | None = None
+        # Reason why the current entry can never succeed (set by _handle_entry
+        # / _send_single when the failure is permanent rather than transient).
+        self._permanent_skip: str | None = None
         self.admin_ids = [int(x) for x in (admin_ids or [])]
         if not self.admin_ids:
             self.admin_ids = [int(x.strip()) for x in
@@ -221,7 +228,8 @@ class BlogAutoPoster:
         batch_size = min(count, remaining)
 
         entries = await self._fetch_all_entries()
-        entries.reverse()
+        # Newest first: fresh posts reach the channel right away instead of
+        # waiting behind a multi-month backlog of old entries.
         unprocessed = [
             e for e in entries
             if e.get("link") and e["link"] not in self._seen
@@ -250,19 +258,52 @@ class BlogAutoPoster:
                 log.info("[%d/%d] %s", i, len(unprocessed), title)
 
                 try:
+                    self._permanent_skip = None
                     ok = await self._handle_entry(session, entry)
                     if ok:
                         self._seen.add(entry["link"])
                         await self.state.mark(entry["link"])
+                        await self.state.clear_failure(entry["link"])
                         await self.state.increment_daily()
                         processed += 1
                         log.info("  ✓ entry posted successfully")
                     else:
                         failed += 1
-                        log.warning("  ✗ entry failed (will retry next batch)")
-                except Exception:
+                        reason = self._permanent_skip or "transient error"
+                        if self._permanent_skip:
+                            attempts = MAX_ATTEMPTS
+                        else:
+                            attempts = await self.state.add_failure(
+                                entry["link"], reason,
+                            )
+                        if attempts >= MAX_ATTEMPTS:
+                            # Never let one broken post block the queue.
+                            self._seen.add(entry["link"])
+                            await self.state.mark(entry["link"])
+                            await self.state.clear_failure(entry["link"])
+                            log.warning(
+                                "  ✗ entry skipped after %d attempt(s): %s",
+                                attempts, reason,
+                            )
+                        else:
+                            log.warning(
+                                "  ✗ entry failed (%d/%d, will retry): %s",
+                                attempts, MAX_ATTEMPTS, reason,
+                            )
+                except Exception as e:
                     log.exception("entry exception: %s", entry.get("link"))
                     failed += 1
+                    attempts = await self.state.add_failure(
+                        entry["link"], type(e).__name__,
+                    )
+                    if attempts >= MAX_ATTEMPTS:
+                        self._seen.add(entry["link"])
+                        await self.state.mark(entry["link"])
+                        await self.state.clear_failure(entry["link"])
+                        log.warning(
+                            "  ✗ entry skipped after %d attempt(s): %s",
+                            attempts, type(e).__name__,
+                        )
 
                 await asyncio.sleep(5)
         # ⬆️⬆️⬆️ NEW
@@ -321,6 +362,7 @@ class BlogAutoPoster:
 
         if not click_url:
             log.info("  -> no download link found")
+            self._permanent_skip = "no download link"
             return False
 
         cover_url = self._extract_cover(entry, summary)
@@ -356,6 +398,7 @@ class BlogAutoPoster:
                     return ok
         else:
             log.info("  -> unsupported host: %s", click_url)
+            self._permanent_skip = "unsupported host"
         return False
 
     # ---------- HTML helpers ----------
@@ -783,6 +826,15 @@ class BlogAutoPoster:
                                     if total > MAX_TG_SIZE:
                                         log.info("    download > %dMB, skip",
                                                  MAX_TG_SIZE // (1024 * 1024))
+                                        # A single oversized file post can
+                                        # never be uploaded to Telegram, so
+                                        # skip the whole entry permanently.
+                                        # (Folder tracks pass album != None.)
+                                        if album is None:
+                                            self._permanent_skip = (
+                                                "file over "
+                                                f"{MAX_TG_SIZE // (1024 * 1024)}MB"
+                                            )
                                         return False
                                     f.write(ch)
                         downloaded = True

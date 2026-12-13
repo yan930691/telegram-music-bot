@@ -14,6 +14,7 @@ class BlogState:
         self._daily = self._db["blog_daily"]
         self._songs = self._db["blog_posted_songs"]
         self._covers = self._db["blog_album_covers"]
+        self._failures = self._db["blog_post_failures"]
 
     # ---------- seen posts ----------
     async def load_all(self) -> set[str]:
@@ -32,6 +33,24 @@ class BlogState:
         """Clear all seen posts so they can be reprocessed."""
         result = await self._col.delete_many({})
         return result.deleted_count
+
+    # ---------- per-post failure counter ----------
+    async def add_failure(self, link: str, reason: str = "") -> int:
+        """Record a failed attempt and return the new consecutive count."""
+        doc = await self._failures.find_one_and_update(
+            {"_id": link},
+            {
+                "$inc": {"count": 1},
+                "$set": {"reason": reason[:200]},
+                "$setOnInsert": {"link": link},
+            },
+            upsert=True,
+            return_document=ReturnDocument.AFTER,
+        )
+        return int(doc.get("count", 1)) if doc else 1
+
+    async def clear_failure(self, link: str) -> None:
+        await self._failures.delete_one({"_id": link})
 
     # ---------- posted songs (dedupe) ----------
     async def has_song(self, key: str) -> bool:
