@@ -385,7 +385,8 @@ async def _run_keys(chat_id, keys):
 # adding a source by sending its link
 # ---------------------------------------------------------------------------
 
-@router.message(F.chat.type == ChatType.PRIVATE)
+@router.message(F.chat.type == ChatType.PRIVATE,
+                lambda m: not (m.text or "").lstrip().startswith("/"))
 async def on_private_message(message: Message):
     if _forwarded(message):
         return  # handled by the buffer middleware

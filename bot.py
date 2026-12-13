@@ -156,20 +156,22 @@ async def main():
     dp.include_router(admin.router)
     dp.include_router(channel.router)
 
+    # Daily forwarder: forwards ~100 posts/day from the source channels into
+    # @GussesFootballprowzn_bot's DM with a per-channel cursor (/fwd commands).
+    # Installed before the repost bridge because that one has a catch-all
+    # private-message handler that would otherwise swallow every /fwd command.
+    try:
+        fwd_admin.install(dp, bot)
+        logging.info("Forwarder ready: /fwd /fwdsrc /fwdinit /fwdnow /fwdqr")
+    except Exception:
+        logging.exception("Forwarder module failed to install (continuing)")
+
     # Song repost bridge: the always-awake userbot forwards source posts here,
     # this bot reposts them into CHANNEL_ID with cleaned captions.
     try:
         repost.install(dp, bot)
     except Exception:
         logging.exception("Repost module failed to install (continuing)")
-
-    # Daily forwarder: forwards ~100 posts/day from the source channels into
-    # @GussesFootballprowzn_bot's DM with a per-channel cursor (/fwd commands).
-    try:
-        fwd_admin.install(dp, bot)
-        logging.info("Forwarder ready: /fwd /fwdsrc /fwdinit /fwdnow /fwdqr")
-    except Exception:
-        logging.exception("Forwarder module failed to install (continuing)")
 
     # Connect MongoDB
     try:

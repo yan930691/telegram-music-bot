@@ -35,7 +35,10 @@ def install(dp, bot):
 
 
 def _is_admin(user) -> bool:
-    return bool(user and user.id in ADMIN_IDS)
+    ok = bool(user and user.id in ADMIN_IDS)
+    if not ok and user:
+        log.info("fwd: ignoring non-admin %s", user.id)
+    return ok
 
 
 def _esc(value) -> str:
