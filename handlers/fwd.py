@@ -61,6 +61,19 @@ def install(dp, bot):
     dp.include_router(router)
     asyncio.create_task(fwd_job.scheduler(bot))
 
+    @dp.errors()
+    async def _report_error(event) -> bool:
+        exc = event.exception
+        log.error("update failed: %s", exc, exc_info=exc)
+        text = (f"⚠️ <b>Bot error</b>\n{html.escape(type(exc).__name__)}\n"
+                f"<code>{html.escape(str(exc)[:400])}</code>")
+        for uid in ADMIN_IDS:
+            try:
+                await bot.send_message(uid, text)
+            except Exception:
+                pass
+        return True
+
 
 def _is_admin(user) -> bool:
     ok = bool(user and user.id in ADMIN_IDS)
@@ -105,8 +118,9 @@ async def _render_sources(probe=True):
             sources = list(state.get("sources") or [])
     if not sources:
         return ("📋 Source မရှိသေးပါ။\n"
-                "• `/fwdinit` — bot DM ထဲက forward လုပ်ထားတာတွေကနေ အလိုအလျောက် ရှာရန်\n"
-                "• `/fwdadd <link|@username>` — ကိုယ်တိုင် ထည့်ရန်", None)
+                "• <code>/fwdinit</code> — bot DM ထဲက forward လုပ်ထားတာတွေကနေ "
+                "အလိုလျောက် ရှာရန်\n"
+                "• <code>/fwdadd t.me/xxx</code> — ကိုယ်တိုင် ထည့်ရန်", None)
 
     lines = [
         "📋 <b>Forward ရင်းမြစ် ချန်နယ်များ</b>",
@@ -566,7 +580,7 @@ async def _qr_wait(uid, chat_id):
             name = type(exc).__name__
             if name == "SessionPasswordNeededError":
                 await _bot.send_message(
-                    chat_id, "🔐 2FA password လိုပါတယ် — `/fwdpass <password>` ပို့ပါ")
+                    chat_id, "🔐 2FA password လိုပါတယ် — <code>/fwdpass &lt;password&gt;</code> ပို့ပါ")
                 return
             if name not in ("TimeoutError", "Timeout", "asyncio.TimeoutError"):
                 await _bot.send_message(
@@ -648,7 +662,7 @@ async def cmd_login(message: Message):
         "hash": sent.phone_code_hash, "task": None,
     }
     await message.answer("✅ Code ပို့ပြီးပါပြီ။ Telegram app / SMS ထဲက code ကို "
-                         "`/fwdcode <code>` နဲ့ ပြန်ပို့ပါ။")
+                         "<code>/fwdcode 12345</code> နဲ့ ပြန်ပို့ပါ။")
 
 
 @router.message(Command("fwdcode"))
@@ -674,7 +688,7 @@ async def cmd_code(message: Message):
             state["phone"], code, phone_code_hash=state["hash"])
     except Exception as exc:
         if type(exc).__name__ == "SessionPasswordNeededError":
-            await message.answer("🔐 2FA password လိုပါတယ် — `/fwdpass <password>`")
+            await message.answer("🔐 2FA password လိုပါတယ် — <code>/fwdpass &lt;password&gt;</code>")
         else:
             await message.answer("⚠️ Code မအောင်မြင်ပါ: " + type(exc).__name__)
         return
@@ -693,7 +707,7 @@ async def cmd_pass(message: Message):
     arg = (message.text or "").split(maxsplit=1)
     password = arg[1].strip() if len(arg) > 1 else ""
     if not password:
-        await message.answer("📌 `/fwdpass <password>`")
+        await message.answer("📌 <code>/fwdpass &lt;password&gt;</code>")
         return
     try:
         await message.delete()
