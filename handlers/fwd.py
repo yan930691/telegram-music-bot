@@ -17,6 +17,8 @@ from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     Message,
+    MessageOriginChannel,
+    MessageOriginChat,
 )
 
 from config import ADMIN_IDS
@@ -375,18 +377,38 @@ async def cmd_add(message: Message):
     if not _is_admin(message.from_user):
         return
     arg = (message.text or "").split(maxsplit=1)
-    if len(arg) < 2 or not arg[1].strip():
+    parts = arg[1].split() if len(arg) > 1 else []
+    include_all = any(p.lower() in ("all", "backlog", "yes") for p in parts)
+    ref = next((p for p in parts
+                if p.lower() not in ("all", "backlog", "yes")), "")
+
+    # Forward a channel post to @wznmovbot and reply with /fwdadd to set the
+    # cursor to that post (so the forwarder continues after it).
+    if not ref:
+        origin = getattr(message, "forward_origin", None)
+        if isinstance(origin, (MessageOriginChannel, MessageOriginChat)):
+            chat = origin.chat
+            username = getattr(chat, "username", None)
+            ref = f"https://t.me/{username}/{origin.message_id}" if username else str(chat.id)
+            include_all = False
+            # make add_source treat it as a post ref by embedding the id
+            if not username:
+                # build a t.me/c/ link from numeric id
+                cid = str(chat.id)
+                cid = cid[4:] if cid.startswith("-100") else cid.lstrip("-")
+                ref = f"https://t.me/c/{cid}/{origin.message_id}"
+
+    if not ref:
         await message.answer(
             "📌 <code>/fwdadd &lt;channel link | @username | -100...&gt;</code>\n"
             "အသစ်ဆုံး post ကနေ စပို့မယ်။\n"
             "📌 <code>/fwdadd &lt;post link&gt;</code> — အဲ့ post နောက်ကနေ စပို့မယ်\n"
             "   ဥပမာ <code>/fwdadd https://t.me/c/123/456</code>\n"
+            "📌 ချန်နယ်က post တစ်ခုကို ဒီဘော့ဆီကို <b>forward</b> လုပ်ပြီး "
+            "အဲ့ message ကို reply ပြန်ပြီး <code>/fwdadd</code> လို့ ပို့ရင်လည်း "
+            "အဲ့ post နောက်ကနေ စပို့မယ်။\n"
             "<code>/fwdadd &lt;link&gt; all</code> — အစကနေ အကုန် ပို့မယ်")
         return
-    parts = arg[1].split()
-    include_all = any(p.lower() in ("all", "backlog", "yes") for p in parts)
-    ref = next((p for p in parts
-                if p.lower() not in ("all", "backlog", "yes")), "")
     try:
         res = await asyncio.wait_for(
             fwd_job.add_source(ref, include_backlog=include_all), timeout=120)
