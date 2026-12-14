@@ -428,9 +428,22 @@ async def last_links(scan=DM_SCAN):
     return {"ok": True, "scanned": scanned, "rows": rows, "target": target}
 
 
+def parse_post_ref(ref):
+    """Return (channel_ref, cursor_msg_id) for a post link, else (ref, None)."""
+    text = str(ref or "").strip()
+    m = re.search(r"(?:https?://)?t\.me/c/(\d+)/(\d+)", text)
+    if m:
+        return int("-100" + m.group(1)), int(m.group(2))
+    m = re.search(r"(?:https?://)?t\.me/([A-Za-z0-9_]+)/(\d+)", text)
+    if m and m.group(1).lower() not in ("c", "joinchat", "s"):
+        return m.group(1), int(m.group(2))
+    return text, None
+
+
 async def add_source(ref, include_backlog=False):
     ref = str(ref or "").strip()
-    if re.fullmatch(r"-?\d+", ref):
+    ref, post_cursor = parse_post_ref(ref)
+    if isinstance(ref, str) and re.fullmatch(r"-?\d+", ref):
         ref = int(ref)
     client = await open_user_client()
     try:
@@ -439,7 +452,9 @@ async def add_source(ref, include_backlog=False):
         title = getattr(entity, "title", "") or str(key)
         username = getattr(entity, "username", "") or ""
         info = await inspect_source(client, entity)
-        if include_backlog:
+        if post_cursor is not None:
+            cursor = int(post_cursor)
+        elif include_backlog:
             cursor = 0
         else:
             msgs = await client.get_messages(entity, limit=1)
@@ -457,7 +472,7 @@ async def add_source(ref, include_backlog=False):
     })
     await store().save_sources(sources)
     return {"key": key, "title": title, "username": username,
-            "cursor": cursor, "ai": info}
+            "cursor": cursor, "ai": info, "from_post": post_cursor is not None}
 
 
 async def audit_sources():

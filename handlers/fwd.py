@@ -192,7 +192,7 @@ HELP = (
     "<b>ချန်နယ် စီမံ</b>\n"
     "• /fwdsrc — ချန်နယ်စာရင်း + ဖွင့်/ပိတ် ခလုတ်\n"
     "• /fwdinit — bot DM ထဲက ကိုယ်ပို့ခဲ့တဲ့ forward တွေကနေ ရှာပြီး ဆက်ပို့ရန် သတ်မှတ်\n"
-    "• /fwdadd &lt;link|@username&gt; [all] — ချန်နယ် အသစ်ထည့်\n"
+    "• /fwdadd &lt;link|@username|post link&gt; [all] — ချန်နယ် ထည့် (post link ပေးရင် အဲ့ဒီ post နောက်ကနေ စမယ်)\n"
     "• /fwddel &lt;နံပါတ်&gt; — ဖျက်\n"
     "• /fwdon &lt;နံပါတ်&gt; • /fwdoff &lt;နံပါတ်&gt; — ဖွင့်/ပိတ်\n"
     "• /fwdaudit — AI movie ချန်နယ် ဟုတ်မဟုတ် ပြန်စစ် (တွေ့ရင် အလိုလို ပိတ်)\n"
@@ -377,8 +377,10 @@ async def cmd_add(message: Message):
     arg = (message.text or "").split(maxsplit=1)
     if len(arg) < 2 or not arg[1].strip():
         await message.answer(
-            "📌 <code>/fwdadd &lt;t.me link | @username | -100...&gt;</code>\n"
+            "📌 <code>/fwdadd &lt;channel link | @username | -100...&gt;</code>\n"
             "အသစ်ဆုံး post ကနေ စပို့မယ်။\n"
+            "📌 <code>/fwdadd &lt;post link&gt;</code> — အဲ့ post နောက်ကနေ စပို့မယ်\n"
+            "   ဥပမာ <code>/fwdadd https://t.me/c/123/456</code>\n"
             "<code>/fwdadd &lt;link&gt; all</code> — အစကနေ အကုန် ပို့မယ်")
         return
     parts = arg[1].split()
@@ -396,11 +398,13 @@ async def cmd_add(message: Message):
     if info.get("ai"):
         extra = ("\n🤖 AI movie ချန်နယ်လို့ ထင်ပါတယ် — ပိတ်ထားပါတယ် "
                  "(/fwdon နဲ့ ဖွင့်နိုင်တယ်)")
+    cursor = int(res.get("cursor") or 0)
+    where = f"post {cursor} နောက်ကနေ စပို့မယ်" if res.get("from_post") else f"next: {cursor + 1}"
     await message.answer(
         "✅ ထည့်ပြီးပါပြီ\n"
         f"• {_esc(res.get('title'))}"
         + (f" (@{_esc(res.get('username'))})" if res.get("username") else "")
-        + f"\n• next: {int(res.get('cursor') or 0) + 1}{extra}")
+        + f"\n• {where}{extra}")
 
 
 @router.message(Command("fwddel"))
