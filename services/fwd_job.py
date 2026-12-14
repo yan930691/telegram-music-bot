@@ -590,6 +590,24 @@ async def _forward_group(client, target, entity, ids, attempts=2):
     return False, last_error
 
 
+async def _resolve_entity(client, ref):
+    """Resolve a channel ref; warm dialog cache once for private channels."""
+    raw = ref if ref is not None else ""
+    if isinstance(raw, str) and re.fullmatch(r"-?\d+", raw.strip()):
+        raw = int(raw.strip())
+    try:
+        return await client.get_entity(raw)
+    except Exception as first:
+        # Private channels need the account to have seen them (joined/dialog).
+        if isinstance(raw, int):
+            try:
+                await client.get_dialogs(limit=200)
+                return await client.get_entity(raw)
+            except Exception:
+                pass
+        raise first
+
+
 async def _run_source(client, target, src, cap, dry_run, pause=DELAY):
     """Forward up to cap posts of one source. Returns a result dict."""
     result = {
@@ -600,9 +618,17 @@ async def _run_source(client, target, src, cap, dry_run, pause=DELAY):
     if cap <= 0:
         return result
     try:
-        entity = await client.get_entity(src.get("ref") or src["key"])
+        entity = await _resolve_entity(client, src.get("ref") or src["key"])
     except Exception as exc:
-        result["error"] = "channel ဖွင့်မရပါ: " + type(exc).__name__
+        detail = str(exc).strip()
+        if isinstance(exc, ValueError):
+            msg = ("channel ဖွင့်မရပါ — scan လုပ်ထားတဲ့ account က "
+                   "ဒီချန်နယ်ကို join/membership မရှိသေးတာ ဖြစ်နိုင်ပါတယ်")
+        else:
+            msg = "channel ဖွင့်မရပါ: " + type(exc).__name__
+        if detail and detail != type(exc).__name__:
+            msg += f" ({detail[:120]})"
+        result["error"] = msg
         return result
     title = getattr(entity, "title", "") or result["title"]
     result["title"] = title
